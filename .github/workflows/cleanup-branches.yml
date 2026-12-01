@@ -1,0 +1,74 @@
+# Чистка веток (слова Тёмы 01.12.2026, №365 / №396: «пускай после себя ветки чистят на гитхабе»). Раз в неделю и вручную удаляет
+# ветки, у которых есть PR, все PR слиты или закрыты, открытого нет, голова ветки совпадает с головой одного из её PR (новых
+# коммитов после PR нет) и ветка не по умолчанию и не защищена. Ветки без PR не трогает. Вручную по умолчанию — только список
+# (dry=true); по расписанию — удаляет. Итог «было / к удалению / удалено» — в логе и в сводке запуска.
+name: cleanup-branches
+on:
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "Только показать список, ничего не удалять"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "17 4 * * 1"
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: cleanup-branches
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry }}
+        with:
+          script: |
+            const dry = process.env.DRY === "true";
+            const { owner, repo } = context.repo;
+            const full = `${owner}/${repo}`;
+            const { data: info } = await github.rest.repos.get({ owner, repo });
+            const branches = await github.paginate(github.rest.repos.listBranches, { owner, repo, per_page: 100 });
+            const pulls = await github.paginate(github.rest.pulls.list, { owner, repo, state: "all", per_page: 100 });
+            const prsOf = new Map();
+            for (const pr of pulls) {
+              if (pr.head.repo?.full_name !== full) continue; // PR из форка: ветка не здесь
+              if (!prsOf.has(pr.head.ref)) prsOf.set(pr.head.ref, []);
+              prsOf.get(pr.head.ref).push(pr);
+            }
+            const verdict = (b) => {
+              if (b.name === info.default_branch) return "ветка по умолчанию";
+              if (b.protected) return "защищена";
+              const prs = prsOf.get(b.name) || [];
+              if (!prs.length) return "без PR";
+              if (prs.some((pr) => pr.state === "open")) return "есть открытый PR";
+              if (!prs.some((pr) => pr.head.sha === b.commit.sha)) return "коммиты после PR";
+              return null;
+            };
+            const keep = {}, doomed = [];
+            for (const b of branches) {
+              const why = verdict(b);
+              if (why) keep[why] = (keep[why] || 0) + 1;
+              else doomed.push(b);
+            }
+            let deleted = 0;
+            const failed = [];
+            for (const b of doomed) {
+              const prs = prsOf.get(b.name).map((pr) => `#${pr.number} ${pr.merged_at ? "слит" : "закрыт"}`).join(", ");
+              core.info(`${dry ? "удалил бы" : "удаляю"}: ${b.name} (${prs})`);
+              if (dry) continue;
+              try {
+                await github.rest.git.deleteRef({ owner, repo, ref: `heads/${b.name}` });
+                deleted++;
+              } catch (e) {
+                failed.push(`${b.name}: ${e.status || ""} ${e.message}`);
+              }
+            }
+            const kept = Object.entries(keep).map(([k, n]) => `${k} ${n}`).join(", ") || "нет";
+            const line = `${dry ? "Пробный запуск (dry): " : ""}веток было ${branches.length}, к удалению ${doomed.length}, удалено ${deleted}; оставлены: ${kept}.`;
+            core.info(line);
+            await core.summary.addHeading("Чистка веток").addRaw(line).addList(doomed.map((b) => b.name)).write();
+            if (failed.length) core.setFailed(`Не удалось удалить ${failed.length}: ${failed.join("; ")}`);
