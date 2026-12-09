@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import core  # noqa: E402
 from core import Stop  # noqa: E402
-from report import DETAILS_LIMIT, OUTBOX_FILES, OUTBOX_LIMIT, OUTBOX_RETRY_SEC, Reporter, fit_details, catalog_summary, js_length  # noqa: E402
+from report import DETAILS_LIMIT, OUTBOX_FILES, OUTBOX_LIMIT, OUTBOX_RETRY_SEC, Reporter, crash_details, fit_details, catalog_summary, js_length  # noqa: E402
 
 CATALOG = os.path.join(HERE, 'fixtures', 'emoji_catalog.json')
 
@@ -658,6 +658,29 @@ def test_fit_drops_catalog_before_channel():
     assert js_length(d) <= DETAILS_LIMIT and 'emoji_catalog' not in d, 'каталог уходит первым'
     assert len(d['channel']['outbox']['files']) == OUTBOX_FILES, 'channel целиком'
     assert 0 < len(d['containers'][0]['log_tail']) < 20, 'хвост журнала укорочен, но причина есть'
+
+
+def test_crash_names_missing_file_and_place():
+    try:
+        open('/нет/такого/файла')
+    except FileNotFoundError as exc:
+        lines = ['Traceback (most recent call last):', '  File "core.py", line 1, in a', '    x()',
+                 '  File "git_source.py", line 7, in b', '    open(p)', repr(exc)]
+        stop = Stop(2, 'сбой nas-update: %r' % exc, 'crash')
+        stop.crash = crash_details(exc, lines)
+    r = reporter(FakeApp('crash'))
+    _quiet(r.stopped, stop, 2)
+    crash = sent[-1]['details']['crash']
+    assert sent[-1]['event'] == 'error' and crash['type'] == 'FileNotFoundError'
+    assert crash['file'] == '/нет/такого/файла' and len(crash['where']) == 4
+    assert 'git_source.py' in crash['where'][1] and 'open(p)' in crash['where'][2] and 'FileNotFoundError' in crash['where'][3]
+    r.stopped(Stop(3, 'без crash'), 3)
+    assert 'crash' not in sent[-1].get('details', {}), 'причина не липнет к следующему отчёту'
+
+
+def test_crash_without_filename():
+    crash = crash_details(ValueError('x'), ['a'])
+    assert crash == {'type': 'ValueError', 'where': ['a']}
 
 
 def json_copy(value):

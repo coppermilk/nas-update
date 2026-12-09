@@ -35,6 +35,7 @@ import core  # noqa: E402
 from core import LOG, App, Failed, Stop, load_conf, log, under  # noqa: E402
 from git_source import GitApp  # noqa: E402
 from release_source import ReleaseApp  # noqa: E402
+import report  # noqa: E402
 from report import Reporter  # noqa: E402
 
 SOURCES = {'git': GitApp, 'releases': ReleaseApp}
@@ -78,10 +79,13 @@ def run_app(name, dry):
             rep.stopped(e, rc)
         return rc
     except Exception as e:  # ошибка в самом nas-update
-        for line in traceback.format_exc().splitlines():
+        tb_lines = traceback.format_exc().splitlines()
+        for line in tb_lines:
             log('  ' + line, stamp=False)
         app = app or App(name, None, dry)
+        crash = report.crash_details(e, tb_lines)
         e = Stop(2, 'сбой nas-update: %r' % e, 'crash')
+        e.crash = crash
         rc = app.stopped(e)
         if rep:
             rep.stopped(e, rc)

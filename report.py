@@ -71,10 +71,12 @@ import time
 import urllib.error
 import urllib.request
 
-from core import log, read_json, write_json
+from core import log, read_json, redact, write_json
 
 EVENTS = ('deploy', 'rollback', 'heal', 'heartbeat', 'error')  # EVENTS сайта (workers/go/src/versions.mjs)
 TIMEOUT = 20
+CRASH_LINES = 4  # последних строк traceback в details сбоя
+CRASH_LINE = 200
 DETAILS_LIMIT = 4000  # LIMITS.details сайта (workers/go/src/versions.mjs): длиннее — обрезанный и уже не JSON
 SUMMARY_MAX_BYTES = 2 * 1024 * 1024
 SUMMARY_SOURCES = ('set', 'channel', 'constants')
@@ -219,6 +221,17 @@ def outbox_problem(body):
     return ''
 
 
+def crash_details(exc, tb_lines):
+    """Причина сбоя nas-update для details: какого файла или команды нет и последние строки traceback."""
+    crash = {'type': type(exc).__name__}
+    for key, attr in (('file', 'filename'), ('file2', 'filename2')):
+        value = getattr(exc, attr, None)
+        if value:
+            crash[key] = redact(str(value))[:CRASH_LINE]
+    crash['where'] = [redact(line.strip())[:CRASH_LINE] for line in tb_lines if line.strip()][-CRASH_LINES:]
+    return crash
+
+
 def fit_details(details, limit=DETAILS_LIMIT):
     """Уложить details в limit: сначала наборы каталога с конца — в счётчик sets_more («ещё N»).
 
@@ -227,7 +240,7 @@ def fit_details(details, limit=DETAILS_LIMIT):
     """
     if 'emoji_catalog' in details:
         fit_catalog(details, limit)
-    if js_length(details) > limit and (details.get('containers') or details.get('channel')):
+    if js_length(details) > limit and (details.get('containers') or details.get('channel') or details.get('crash')):
         details.pop('emoji_catalog', None)
     if js_length(details) > limit and details.get('containers'):
         details.pop('emoji_catalog', None)
@@ -266,6 +279,7 @@ class Reporter:
         self.summary_file = ''
         self.relay_file = self.relay_url = ''
         self.outbox_dir = ''
+        self.crash = None  # причина сбоя nas-update (crash_details) — в details отчёта
         self.channel = {}  # что outbox() и relay() увидели в этот запуск — в details отчёта
         self.host = 'nas-' + (socket.gethostname() or 'nas')
         if section is None:
@@ -322,6 +336,8 @@ class Reporter:
     def details(self):
         """details отчёта: больные контейнеры (app.containers от watch), канал и сводка summary_file; нечего — None."""
         details = {}
+        if self.crash:
+            details['crash'] = self.crash
         containers = getattr(self.app, 'containers', None)
         if containers:  # копия: fit_details укорачивает хвосты на месте
             details['containers'] = [dict(c, log_tail=list(c['log_tail'])) for c in containers]
@@ -556,6 +572,7 @@ class Reporter:
         self.relay()
         if rc == 0:
             return
+        self.crash = getattr(e, 'crash', None)
         outcome = getattr(self.app, 'outcome', None) or {}
         o = {k: v for k, v in outcome.items() if k not in ('event', 'message')}
         event = 'rollback' if e.code == 4 else 'error'
