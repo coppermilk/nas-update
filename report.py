@@ -32,7 +32,7 @@ details отчёта другого проекта сайта, когда его
 
 outbox_dir (необязательно) — общий канал контейнер → сайт: каждый файл
 <вид>.json в этой папке (вид — ^[a-z0-9-]{1,32}$, объект JSON с v: 1, до
-OUTBOX_LIMIT знаков) уходит PUT на <url>/<вид> тем же ключом, когда меняется
+OUTBOX_LIMIT знаков, у вида из OUTBOX_LIMITS — своё число) уходит PUT на <url>/<вид> тем же ключом, когда меняется
 его смысл (generated_at в отпечаток не входит). Какие виды принимать, решает
 сайт (неизвестный — 422, строка в журнал, повтор через сутки или когда файл
 изменится), поэтому новый вид сообщения — это PR в приложение и в сайт, без
@@ -82,6 +82,7 @@ SUMMARY_MAX_BYTES = 2 * 1024 * 1024
 SUMMARY_SOURCES = ('set', 'channel', 'constants')
 NAME_MAX = 64
 OUTBOX_LIMIT = 16000  # BODY_LIMIT сайта (workers/go/src/inbox.mjs)
+OUTBOX_LIMITS = {'tg-drafts': 64000}  # свой limit вида в INBOX_KINDS сайта
 OUTBOX_FILES = 16  # файлов за запуск: папку пишет контейнер, root не должен по его воле слать без конца
 OUTBOX_RETRY_SEC = 24 * 3600  # отвергнутое сайтом (4xx) не шлём снова, пока файл тот же, — раз в сутки
 OUTBOX_NAME = re.compile(r'^([a-z0-9-]{1,32})\.json$')
@@ -208,7 +209,7 @@ def catalog_summary(catalog):
     }
 
 
-def outbox_problem(body):
+def outbox_problem(body, kind=''):
     """Почему файл outbox не шлём ('' — шлём): тело — исключение чтения или не то, что ждёт сайт."""
     if isinstance(body, Exception):
         return str(body)
@@ -216,8 +217,9 @@ def outbox_problem(body):
         return 'не объект JSON'
     if body.get('v') != OUTBOX_VERSION:
         return 'нет v: %d' % OUTBOX_VERSION
-    if js_length(body) > OUTBOX_LIMIT:
-        return 'длиннее %d знаков' % OUTBOX_LIMIT
+    limit = OUTBOX_LIMITS.get(kind, OUTBOX_LIMIT)
+    if js_length(body) > limit:
+        return 'длиннее %d знаков' % limit
     return ''
 
 
@@ -505,7 +507,7 @@ class Reporter:
             state['files'] = []
             done = 0
             for kind, body, meta in files:
-                problem = outbox_problem(body)
+                problem = outbox_problem(body, kind)
                 state['files'].append(dict({'kind': kind}, **meta, **({'error': short_error(problem)} if problem else {})))
                 if problem:
                     log('outbox: %s.json не шлю (%s)' % (kind, problem))

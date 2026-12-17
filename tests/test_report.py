@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import core  # noqa: E402
 from core import Stop  # noqa: E402
-from report import DETAILS_LIMIT, OUTBOX_FILES, OUTBOX_LIMIT, OUTBOX_RETRY_SEC, Reporter, crash_details, fit_details, catalog_summary, js_length  # noqa: E402
+from report import DETAILS_LIMIT, OUTBOX_FILES, OUTBOX_LIMIT, OUTBOX_LIMITS, OUTBOX_RETRY_SEC, Reporter, crash_details, outbox_problem, fit_details, catalog_summary, js_length  # noqa: E402
 
 CATALOG = os.path.join(HERE, 'fixtures', 'emoji_catalog.json')
 
@@ -430,6 +430,11 @@ def test_outbox_reads_only_regular_kind_files_of_a_real_dir():
     _put(box, 'no-version', {'packages': []})
     _put(box, 'not-object', '[1]')
     _put(box, 'too-long', {'v': 1, 'x': 'a' * OUTBOX_LIMIT})
+    # у tg-drafts своё, большее число: файл длиннее общего лимита идёт
+    big = {'v': 1, 'x': 'a' * (OUTBOX_LIMIT + 1000)}
+    assert outbox_problem(big, 'tg-drafts') == ''
+    assert outbox_problem(big, 'other') == 'длиннее %d знаков' % OUTBOX_LIMIT
+    assert outbox_problem({'v': 1, 'x': 'a' * OUTBOX_LIMITS['tg-drafts']}, 'tg-drafts')
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         assert r.outbox() == 0
