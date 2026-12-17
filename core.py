@@ -23,6 +23,9 @@ COMPOSE_URL = ('https://github.com/docker/compose/releases/download/'
 COMPOSE_SHA256 = '383ce6698cd5d5bbf958d2c8489ed75094e34a77d340404d9f32c4ae9e12baf0'
 COMPOSE_BIN = os.path.join(HERE, 'bin', 'docker-compose')
 REPEAT_MIN = 6 * 60
+# Предел одной внешней команды: зависшая держала бы замок запуска вечно,
+# и все запуски раз в 5 минут молча пропускались бы.
+SH_TIMEOUT = 30 * 60
 
 # Внешние программы; тесты подменяют их через окружение.
 DOCKER = os.environ.get('DOCKER', 'docker')
@@ -67,9 +70,13 @@ def log(msg, stamp=True):
 
 # ---------------------------------------------------------------- команды
 def sh(*cmd, check=True, raw=False, merge=False, **kw):
-    """Выполнить команду и вернуть stdout. Если упала (и check), Failed."""
-    p = subprocess.run(cmd, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT if merge else subprocess.PIPE, **kw)
+    """Выполнить команду и вернуть stdout. Если упала (и check) или зависла, Failed."""
+    kw.setdefault('timeout', SH_TIMEOUT)
+    try:
+        p = subprocess.run(cmd, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT if merge else subprocess.PIPE, **kw)
+    except subprocess.TimeoutExpired:
+        raise Failed('%s: не завершилась за %d мин, прервана' % (' '.join(cmd[:3]), kw['timeout'] // 60))
     if check and p.returncode:
         tail = (p.stderr or p.stdout or b'').decode('utf-8', 'replace').strip()
         raise Failed('%s: %s' % (' '.join(cmd[:3]), ' | '.join(tail.splitlines()[-4:])))

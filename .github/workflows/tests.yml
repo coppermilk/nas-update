@@ -25,7 +25,7 @@ jobs:
       - name: pyflakes
         run: pip install pyflakes && python -m pyflakes *.py tests/*.py
       - name: "Отчёт о версии (без root и сети)"
-        run: python tests/test_report.py
+        run: python tests/test_report.py && python tests/test_sh.py
       - name: "Тесты от root (chroot, смена владельца, fork от nobody)"
         env:
           COMPOSE_BIN: /tmp/docker-compose
