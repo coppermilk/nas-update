@@ -435,6 +435,12 @@ def test_outbox_reads_only_regular_kind_files_of_a_real_dir():
     assert outbox_problem(big, 'tg-drafts') == ''
     assert outbox_problem(big, 'other') == 'длиннее %d знаков' % OUTBOX_LIMIT
     assert outbox_problem({'v': 1, 'x': 'a' * OUTBOX_LIMITS['tg-drafts']}, 'tg-drafts')
+    # картинка черновика: base64 файла в 400 КБ (533 336 знаков) проходит, сверх 600 000 знаков — нет
+    picture = {'v': 1, 'msg_id': 20, 'mime': 'image/jpeg', 'name': 'photo-20.jpg', 'content_base64': 'a' * 533336}
+    assert outbox_problem(picture, 'tg-draft-files') == ''
+    assert outbox_problem(picture, 'tg-drafts') == 'длиннее %d знаков' % OUTBOX_LIMITS['tg-drafts']
+    assert OUTBOX_LIMITS['tg-draft-files'] == 600000
+    assert outbox_problem({'v': 1, 'x': 'a' * 600000}, 'tg-draft-files') == 'длиннее 600000 знаков'
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         assert r.outbox() == 0

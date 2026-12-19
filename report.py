@@ -82,7 +82,8 @@ SUMMARY_MAX_BYTES = 2 * 1024 * 1024
 SUMMARY_SOURCES = ('set', 'channel', 'constants')
 NAME_MAX = 64
 OUTBOX_LIMIT = 16000  # BODY_LIMIT сайта (workers/go/src/inbox.mjs)
-OUTBOX_LIMITS = {'tg-drafts': 64000}  # свой limit вида в INBOX_KINDS сайта
+# свой limit вида в INBOX_KINDS сайта; tg-draft-files — картинка черновика целиком в base64 (одна на файл, до 400 КБ)
+OUTBOX_LIMITS = {'tg-drafts': 64000, 'tg-draft-files': 600000}
 OUTBOX_FILES = 16  # файлов за запуск: папку пишет контейнер, root не должен по его воле слать без конца
 OUTBOX_RETRY_SEC = 24 * 3600  # отвергнутое сайтом (4xx) не шлём снова, пока файл тот же, — раз в сутки
 OUTBOX_NAME = re.compile(r'^([a-z0-9-]{1,32})\.json$')
