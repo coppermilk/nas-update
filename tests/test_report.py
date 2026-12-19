@@ -435,6 +435,8 @@ def test_outbox_reads_only_regular_kind_files_of_a_real_dir():
     assert outbox_problem(big, 'tg-drafts') == ''
     assert outbox_problem(big, 'other') == 'длиннее %d знаков' % OUTBOX_LIMIT
     assert outbox_problem({'v': 1, 'x': 'a' * OUTBOX_LIMITS['tg-drafts']}, 'tg-drafts')
+    assert OUTBOX_LIMITS['tg-draft-files'] == 600000
+    assert outbox_problem({'v': 1, 'x': 'a' * 400000}, 'tg-draft-files') == ''
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         assert r.outbox() == 0
