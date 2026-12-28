@@ -271,6 +271,52 @@ def test_sick_containers():
     assert sick_containers([restarted], baseline={'4': 2}) == []
 
 
+def _watch_source(containers):
+    """GitSource без конфига: только то, что трогает watch(); docker подменён."""
+    import types
+    import git_source
+    src = types.SimpleNamespace(project='p', verify_sec=0, containers=[], outcome=None, dc_calls=[],
+                                restarts_file=os.path.join(tempfile.mkdtemp(dir=TMP), 'restarts.json'))
+    src.dc = lambda *a: src.dc_calls.append(a)
+    src.restart_baseline = lambda cs: git_source.GitApp.restart_baseline(src, cs)
+    src.save_restarts = lambda cs: git_source.GitApp.save_restarts(src, cs)
+    state = {'cs': containers}
+    git_source.project_containers = lambda project: state['cs']
+    git_source.restart_counts = lambda project: {c['Id']: c['RestartCount'] for c in state['cs']}
+    git_source.wait_healthy = lambda *a, **kw: True
+    git_source.sick_reports = lambda sick: [{'name': c['Name'], 'log_tail': []} for c in sick]
+    return git_source, src, state
+
+
+def test_watch_ignores_accumulated_restarts():
+    git_source, src, state = _watch_source(
+        [{'Id': '1', 'Name': '/u', 'State': {'Status': 'running'}, 'RestartCount': 2}])
+    cur = {'commit': 'c', 'image': 'i'}
+    for _ in range(2):  # первый проход без записи и второй с записью: один и тот же результат
+        git_source.GitApp.watch(src, cur)
+    assert src.dc_calls == [] and src.outcome is None
+
+
+def test_watch_heals_restart_growth_between_passes():
+    git_source, src, state = _watch_source(
+        [{'Id': '1', 'Name': '/u', 'State': {'Status': 'running'}, 'RestartCount': 2}])
+    cur = {'commit': 'c', 'image': 'i'}
+    git_source.GitApp.watch(src, cur)
+    state['cs'] = [{'Id': '1', 'Name': '/u', 'State': {'Status': 'running'}, 'RestartCount': 3}]
+    git_source.GitApp.watch(src, cur)
+    assert src.dc_calls and src.outcome['event'] == 'heal'
+    src.dc_calls.clear(); src.outcome = None
+    git_source.GitApp.watch(src, cur)  # после лечения 3 — новая точка отсчёта
+    assert src.dc_calls == [] and src.outcome is None
+
+
+def test_watch_heals_exited_container():
+    git_source, src, state = _watch_source(
+        [{'Id': '1', 'Name': '/u', 'State': {'Status': 'exited'}, 'RestartCount': 0}])
+    git_source.GitApp.watch(src, {'commit': 'c', 'image': 'i'})
+    assert src.dc_calls and src.outcome['event'] == 'heal'
+
+
 TGEDIT = os.path.join(HERE, 'fixtures', 'tgedit_report.json')
 RELAY_URL = 'https://daetotyoma.com/admin/versions/minion2-tgedit'
 
