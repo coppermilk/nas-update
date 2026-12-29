@@ -486,6 +486,10 @@ def test_outbox_reads_only_regular_kind_files_of_a_real_dir():
     assert outbox_problem(picture, 'tg-draft-files') == ''
     assert outbox_problem(picture, 'tg-drafts') == 'длиннее %d знаков' % OUTBOX_LIMITS['tg-drafts']
     assert OUTBOX_LIMITS['tg-draft-files'] == 600000
+    # текст роликов с NAS: реплики последних роликов длиннее общего лимита, свой — как у сайта (INBOX_KINDS, subs-ready)
+    assert OUTBOX_LIMITS['subs-ready'] == 64000
+    assert outbox_problem(big, 'subs-ready') == ''
+    assert outbox_problem({'v': 1, 'x': 'a' * 64000}, 'subs-ready') == 'длиннее 64000 знаков'
     assert outbox_problem({'v': 1, 'x': 'a' * 600000}, 'tg-draft-files') == 'длиннее 600000 знаков'
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
