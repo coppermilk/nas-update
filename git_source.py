@@ -291,6 +291,7 @@ class GitApp(App):
             raise Stop(2, '%s.conf: %s' % (name, e), 'config')
         self.deploy_file = self.path('deploy.json')
         self.current_file = self.path('current.json')
+        self.restarts_file = self.path('restarts.json')
         self.deployed_tag = 'nas-update/%s:deployed' % name
 
     def guarded_paths(self):
@@ -521,12 +522,24 @@ class GitApp(App):
             log('ВНИМАНИЕ: обновляю всё равно, проверка здоровья покажет')
 
     # --- между обновлениями: живы ли контейнеры, самолечение
+    def restart_baseline(self, cs):
+        """RestartCount прошлого прохода watch(): накопленные рестарты (след старого цикла)
+        не болезнь, больным делает только рост между проходами. Нет записи (первый проход,
+        новый контейнер) — берём текущее значение, а не 0."""
+        saved = read_json(self.restarts_file, {})
+        return {c['Id']: saved.get(c['Id'], c['RestartCount']) for c in cs}
+
+    def save_restarts(self, cs):
+        write_json(self.restarts_file, {c['Id']: c['RestartCount'] for c in cs})
+
     def watch(self, cur):
         """Контейнеры текущей версии не running/healthy — поднять заново тем же JSON;
         не поднялись — Stop(2, kind=health): письмо и отчёт один раз в 6 ч."""
         cs = project_containers(self.project)
-        sick = sick_containers(cs)
+        baseline = self.restart_baseline(cs)
+        sick = sick_containers(cs, baseline)
         if cs and not sick:
+            self.save_restarts(cs)
             return
         names = ', '.join(c['Name'].lstrip('/') for c in sick) or 'контейнеров нет'
         log('контейнеры не в порядке: %s — поднимаю заново' % names)
@@ -539,6 +552,7 @@ class GitApp(App):
         except Failed:
             self.dc('up', '-d', '--remove-orphans')
         baseline = restart_counts(self.project)
+        self.save_restarts(project_containers(self.project))
         if wait_healthy(self.project, self.verify_sec, 0, baseline=baseline):
             self.outcome = {'event': 'heal', 'message': 'контейнеры упали (%s), перезапущены, все живы' % names,
                             'commit': cur['commit'], 'image': cur['image']}
