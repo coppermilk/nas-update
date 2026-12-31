@@ -590,6 +590,15 @@ def test_container_report_keeps_last_lines():
     assert len(rep['log_tail']) == LOG_TAIL and rep['log_tail'][-1] == 'строка 29'
 
 
+def test_container_report_names_the_healthcheck_state():
+    from core import container_report
+    c = {'Id': '1', 'Name': '/minion2-userbot-1', 'RestartCount': 4,
+         'State': {'Status': 'running', 'ExitCode': 0, 'Health': {'Status': 'unhealthy'}}}
+    assert container_report(c, '')['health'] == 'unhealthy'
+    del c['State']['Health']
+    assert container_report(c, '')['health'] is None
+
+
 def test_fit_prefers_containers_over_catalog():
     long_tail = ['ошибка %03d ' % i + 'ж' * 250 for i in range(20)]
     details = fit_details({'containers': [dict(_sick(), log_tail=list(long_tail))],

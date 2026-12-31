@@ -46,7 +46,7 @@ state/<имя>/report-outbox.jsonl и досылается при следующ
 никогда не ломает обновление: любая ошибка — одна строка в журнал.
 
 В heal и error о больных контейнерах в details уходит containers: [{name,
-status, exit_code, restarts, log_tail}] — последние LOG_TAIL строк журнала,
+status, health, exit_code, restarts, log_tail}] — последние LOG_TAIL строк журнала,
 похожее на токены и ключи заменено на *** (core.redact). Причина важнее
 сводки каталога: не влезает в DETAILS_LIMIT — сначала уходит каталог, потом
 старые строки журнала.
