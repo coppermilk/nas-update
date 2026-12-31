@@ -227,6 +227,9 @@ def container_report(c, logs):
     state = c.get('State') or {}
     return {'name': c.get('Name', '').lstrip('/'), 'status': state.get('Status'),
             'exit_code': state.get('ExitCode'), 'restarts': c.get('RestartCount'),
+            # a running container is sick only through its healthcheck: without this field the
+            # report of such a pass looked like a healthy one (task 911)
+            'health': (state.get('Health') or {}).get('Status'),
             'log_tail': [redact(l) for l in logs.splitlines()[-LOG_TAIL:]]}
 
 
